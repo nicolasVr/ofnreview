@@ -1,0 +1,13 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Run the unit tests. They need neither the network, nor PostgreSQL, nor an
+# OFN checkout: `ruby -Ilib -Itest -e 'Dir["test/**/*_test.rb"]...'` does the
+# same thing, this script only sets the load path.
+#
+#   script/test
+
+root = File.expand_path("..", __dir__)
+$LOAD_PATH.unshift(File.join(root, "lib"), File.join(root, "test"))
+
+Dir[File.join(root, "test/**/*_test.rb")].sort.each { |file| require file }
