@@ -18,6 +18,9 @@ module OfnReview
       @base_ref = env.fetch("OFN_BASE_REF", "upstream/master")
     end
 
+    # Ledger of recorded LLM usage, one JSON object per session and PR.
+    def usage_file = File.join(@home, "usage.jsonl")
+
     def db
       {
         host: @env.fetch("OFN_DB_HOST", "localhost"),
