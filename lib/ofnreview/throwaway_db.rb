@@ -19,11 +19,33 @@ module OfnReview
       Config::PROTECTED_DATABASES.include?(name) || !name.start_with?(Config::DB_PREFIX)
     end
 
-    def initialize(config, label:)
+    def initialize(config, label:, name: nil)
       @config = config
       slug = label.to_s.downcase.gsub(/[^a-z0-9]+/, "_").slice(0, 30)
-      @name = "#{Config::DB_PREFIX}#{slug}_#{SecureRandom.hex(3)}"
+      @name = name || "#{Config::DB_PREFIX}#{slug}_#{SecureRandom.hex(3)}"
       raise Error, "refusing unsafe database name #{@name}" if self.class.unsafe?(@name)
+    end
+
+    # A template database holding the schema of one OFN commit, reused across
+    # runs: `create(template: tpl.name)` copies it in about a second, where
+    # `db:schema:load` takes ~16 s. Built on first use from the workspace's
+    # db/schema.rb; nobody connects to it afterwards, so it can be copied.
+    def self.template_for(config, workspace)
+      tpl = new(config, label: "tpl", name: "#{Config::DB_PREFIX}tpl_#{workspace.sha[0, 12]}")
+      return tpl if tpl.exists?
+
+      tpl.create
+      result = workspace.run("bundle", "exec", "rails", "db:schema:load",
+                             env: tpl.env.merge("RAILS_ENV" => "test", "DISABLE_SPRING" => "1"))
+      unless result.ok?
+        tpl.drop
+        raise Error, "schema load failed for #{workspace.ref}: #{result.stderr.lines.last(5).join}"
+      end
+      tpl
+    end
+
+    def exists?
+      psql_admin("select 1 from pg_database where datname = '#{@name}'").out == "1"
     end
 
     # Create empty, or as a copy of `template` (fast: file-level copy).
@@ -64,6 +86,8 @@ module OfnReview
     end
 
     private
+
+    def psql_admin(sql) = Shell.run("psql", *conn, "-d", "postgres", "-Atc", sql, env: pg_env)
 
     def conn = ["-h", @config.db[:host], "-p", @config.db[:port], "-U", @config.db[:username]]
     def pg_env = { "PGPASSWORD" => @config.db[:password] }
