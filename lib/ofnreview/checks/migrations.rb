@@ -47,7 +47,7 @@ module OfnReview
 
       def call
         @migrations = diff.select { |f| f.migration? && f.added? }
-        @backfill = @migrations.any? { |f| f.added.any? { |l| l.text.match?(BACKFILL) } }
+        @backfill_lines = @migrations.flat_map(&:added).select { |l| l.text.match?(BACKFILL) }.map(&:text)
         @added_columns = added_columns
 
         model_constraints + schema_constraints + renamed_preferences
@@ -64,7 +64,7 @@ module OfnReview
             column = @added_columns[attribute] || @added_columns["#{attribute}_id"]
             next if column&.default
             next if column && line.text.match?(CONDITIONAL)
-            next if @backfill
+            next if backfilled?(attribute)
 
             message = "#{what} on `#{attribute}`"
             message += column ? ", a column this branch adds without default or backfill" : " with no data migration in this branch"
@@ -94,7 +94,7 @@ module OfnReview
           file.added.each do |line|
             case line.text
             when /change_column_null\s+:\w+,\s*:(\w+),\s*false/
-              next if @backfill
+              next if backfilled?(Regexp.last_match(1))
 
               findings << finding(:warn, "column `#{Regexp.last_match(1)}` changed to NOT NULL without a backfill",
                                   path: file.path, line: line.number)
@@ -106,6 +106,13 @@ module OfnReview
           end
         end
         findings
+      end
+
+      # A backfill only covers the column it names: `update_all(owner_id: …)`
+      # for variants does not make an unrelated required association safe.
+      def backfilled?(attribute)
+        names = [attribute, "#{attribute}_id"]
+        @backfill_lines.any? { |text| names.any? { |n| text.match?(/\b#{Regexp.escape(n)}\b/) } }
       end
 
       # Columns added by this branch's new migrations.

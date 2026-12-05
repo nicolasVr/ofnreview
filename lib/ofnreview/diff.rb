@@ -44,11 +44,18 @@ module OfnReview
       current = nil
       new_line = old_line = nil
 
+      binary = false
       text.each_line(chomp: true) do |line|
+        if binary && !line.start_with?("diff --git ")
+          next # base85 payload lines can start with "+"
+        end
+
+        binary = false
         case line
         when /\Adiff --git a\/(.+) b\/(.+)\z/
           current = FileChange.new(path: Regexp.last_match(2), old_path: Regexp.last_match(1), status: :modified)
           files << current
+        when /\AGIT binary patch/, /\ABinary files .* differ\z/ then binary = true
         when /\Anew file mode/ then current.instance_variable_set(:@status, :added)
         when /\Adeleted file mode/ then current.instance_variable_set(:@status, :deleted)
         when /\Arename from / then current.instance_variable_set(:@status, :renamed)

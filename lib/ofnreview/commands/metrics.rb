@@ -21,7 +21,7 @@ module OfnReview
           o.banner = "Usage: ofnreview metrics [options]"
           o.on("--limit N", Integer, "Most recent N merged non-bot PRs (default 100)") { |v| options[:limit] = v }
           o.on("--authors LOGINS", Array, "Only PRs by these GitHub logins") { |v| options[:authors] = v }
-          o.on("--prs NUMBERS", Array, "Only these PR numbers") { |v| options[:prs] = v.map(&:to_i) }
+          o.on("--prs NUMBERS", Array, "Only these PR numbers (searched among the latest limit×4 merged PRs)") { |v| options[:prs] = v.map(&:to_i) }
           o.on("--format FORMAT", %w[markdown json], "markdown (default) or json") { |v| options[:format] = v.to_sym }
         end.parse!(argv)
 

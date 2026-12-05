@@ -66,14 +66,22 @@ module OfnReview
         examples = data.fetch("examples", []).map do |ex|
           Example.new(full_description: normalize(ex["full_description"].to_s),
                       status: ex["status"].to_s,
-                      path: ex["file_path"].to_s.delete_prefix("./"),
-                      line: ex["line_number"],
+                      path: example_file(ex),
+                      line: (ex["line_number"] if ex["file_path"].to_s.delete_prefix("./") == example_file(ex)),
                       error: ex.dig("exception", "message").to_s.lines.first&.strip)
         end
         summary = data.fetch("summary", {})
         new(examples: merge_composed(examples), load_errors: summary["errors_outside_of_examples_count"].to_i,
             duration: duration || summary["duration"].to_f, output: output,
             messages: Array(data["messages"]).map { |m| strip_color(m) })
+      end
+
+      # The spec file an example belongs to. `file_path` is where the example
+      # block was defined, which for rswag's `run_test!` is inside the gem;
+      # the example id ("./spec/x_spec.rb[1:2:1]") always names the spec file.
+      def self.example_file(ex)
+        from_id = ex["id"].to_s[/\A(.+?_spec\.rb)\[/, 1]
+        (from_id || ex["file_path"]).to_s.delete_prefix("./")
       end
 
       # A real run reports an example with several expectations once per
@@ -452,9 +460,14 @@ module OfnReview
         finding(:error, "fails with the fix: #{example.full_description}",
                 path: path, line: example.line, hint: example.error)
       when :no_bite
+        hint = "Make the example fail without the change, or drop it."
+        if example.full_description.match?(/\b(404|401|403|not found|unauthori[sz]ed|forbidden)\b/i)
+          hint = "Without the fix this request is refused too (a missing route also answers 404). " \
+                 "Make it pass for the reason under test, e.g. pair it with an allowed request " \
+                 "that the fix makes succeed, or assert the response body."
+        end
         finding(:warn, "passes without the fix: it does not test the change: #{example.full_description}",
-                path: path, line: example.line,
-                hint: "Make the example fail without the change, or drop it.")
+                path: path, line: example.line, hint: hint)
       when :unproven
         finding(:warn, "not proved: did not run without the fix: #{example.full_description}",
                 path: path, line: example.line,

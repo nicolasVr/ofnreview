@@ -97,7 +97,7 @@ module OfnReview
         return item(:warn, "dev database", "cannot read schema_migrations", "bin/rails db:prepare") unless result.ok?
 
         applied = result.out
-        return item(:ok, "dev database", "migrated to #{applied}") if applied >= latest_file.to_s
+        return item(:ok, "dev database", "migrated to #{applied}") if applied.to_i >= latest_file.to_i
 
         item(:warn, "dev database", "at #{applied}, code has #{latest_file}",
              "bin/rails db:migrate (routine catch-up after pulling master)")

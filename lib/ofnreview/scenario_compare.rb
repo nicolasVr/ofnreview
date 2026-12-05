@@ -24,14 +24,18 @@ module OfnReview
     end
 
     # The comparison as a Hash (written to compare.json).
+    # Memoized: each screenshot pair costs an ImageMagick run.
     def call
-      scenarios = matched_scenarios
-      {
-        "base" => side(@base),
-        "head" => side(@head),
-        "summary" => totals(scenarios),
-        "scenarios" => scenarios,
-      }
+      @call ||= begin
+        scenarios = matched_scenarios
+        {
+          "base" => side(@base),
+          "head" => side(@head),
+          "summary" => totals(scenarios),
+          "scenarios" => scenarios,
+          "unknown_toggles_on_head" => Array(@head && @head["unknown_toggles"]),
+        }
+      end
     end
 
     def markdown
@@ -42,6 +46,11 @@ module OfnReview
       lines << ""
       lines << summary_line(report["summary"])
       lines << ""
+      unless report["unknown_toggles_on_head"].empty?
+        lines << "**Warning:** toggle(s) #{report['unknown_toggles_on_head'].map { |t| "`#{t}`" }.join(', ')} " \
+                 "do not exist on head (typo in the scenario?)."
+        lines << ""
+      end
       report["scenarios"].each { |scenario| lines.concat(scenario_markdown(scenario)) }
       lines.join("\n")
     end

@@ -18,9 +18,18 @@ same file is used to:
 1. a git worktree of the OFN checkout at REF (`Workspace`);
 2. a throwaway database for that run (`ThrowawayDb`), loaded from the
    worktree's `db/schema.rb` (cached per commit as a template database);
-3. `bundle exec rspec lib/ofnreview/app/scenario_spec.rb` **inside the worktree**,
-   with `DATABASE_URL` pointing at the throwaway database and
-   `OFNREVIEW_SCENARIO` / `OFNREVIEW_OUT` in the environment.
+3. `bundle exec rspec /path/to/ofnreview/lib/ofnreview/app/scenario_spec.rb`
+   run **with the worktree as working directory** (so OFN's bundle, `.rspec`
+   and `spec/system_helper.rb` apply), `DATABASE_URL` pointing at the throwaway
+   database, and `OFNREVIEW_SCENARIO` / `OFNREVIEW_OUT` in the environment.
+
+Worktrees are kept after a run, as a cache: a worktree holds compiled test
+assets (minutes to build) and is reused by the next run on the same commit.
+`ofnreview cleanup --all` removes them and the template databases.
+
+Toggles a tree does not define are recorded in `evidence.json`
+(`unknown_toggles`), not fatal: on base that is expected for a toggle the PR
+adds. `compare` warns when a toggle is unknown on head (likely a typo).
 
 The scenario therefore runs as an OFN system spec: OFN's own Capybara and
 Cuprite configuration, factories, `login_as` and feature-toggle handling.

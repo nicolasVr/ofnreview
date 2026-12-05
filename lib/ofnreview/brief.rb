@@ -47,8 +47,8 @@ module OfnReview
       @in = input
       @diff = input.git.branch_diff(input.base, head: input.head, working: input.working)
       ctx = Check::Context.new(diff: @diff, git: input.git, config: input.config, pr_body: input.pr&.fetch("body", nil))
-      Checks::Linters.enabled = false
-      @findings = Check.all.flat_map { |klass| klass.new(ctx).call rescue [] } # rubocop:disable Style/RescueModifier
+      require_relative "commands/check"
+      @findings = Commands::CheckCommand.run_checks(ctx, fast: true) # a crashed check becomes a warning
     end
 
     attr_reader :findings, :diff
@@ -84,11 +84,20 @@ module OfnReview
 
     private
 
-    def related?(app_path, spec_path)
-      stem = File.basename(app_path, ".*").sub(/_controller\z/, "")
-      File.basename(spec_path).start_with?(stem) ||
-        spec_path.include?(app_path.sub(%r{\A(app|lib)/}, "").sub(/\.rb\z/, ""))
+    # A spec relates to a file when it is named after it (`variant.rb` →
+    # `variant_spec.rb`, `foo_controller.rb` → `foo_controller_spec.rb` or
+    # `foo_spec.rb`, `x.html.haml` → `x.html.haml_spec.rb`) or mirrors its path.
+    def self.related?(app_path, spec_path)
+      base = File.basename(app_path)
+      stem = base.sub(/\.(rb|js)\z/, "")
+      names = ["#{stem}_spec.rb", "#{stem.sub(/_controller\z/, '')}_spec.rb", "#{base}_spec.rb", "#{stem}_test.js"]
+      return true if names.include?(File.basename(spec_path))
+
+      mirrored = app_path.sub(%r{\A(engines/[^/]+/)?(app|lib)/}, "").sub(/\.rb\z/, "")
+      spec_path.include?("/#{mirrored}_spec.rb")
     end
+
+    def related?(app_path, spec_path) = self.class.related?(app_path, spec_path)
 
     def header
       head_sha = @in.git.git!("rev-parse", "--short", @in.head).strip

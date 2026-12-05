@@ -33,7 +33,7 @@ module OfnReview
           git: git, config: config, base: options[:base] || config.base_ref,
           head: options[:head] || "HEAD", working: options[:working], pr: pr,
           issue: issue_number && gh.issue(issue_number),
-          prove: options[:prove] && JSON.parse(File.read(options[:prove])),
+          prove: options[:prove] && read_json(options[:prove]),
           compare: options[:compare], scenarios: outlines(options[:scenarios]),
           usage: usage_for(config, options[:pr]), threads: pr && unresolved_threads(options[:pr])
         )
@@ -46,6 +46,12 @@ module OfnReview
           puts text
         end
         0
+      end
+
+      def self.read_json(path)
+        JSON.parse(File.read(path))
+      rescue Errno::ENOENT, JSON::ParserError => e
+        raise Error, "cannot read #{path}: #{e.message.lines.first.strip}"
       end
 
       # Scenario outlines (title, login, steps) without running anything.

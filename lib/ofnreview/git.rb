@@ -49,11 +49,5 @@ module OfnReview
       result.ok? ? result.stdout : nil
     end
 
-    def file_age_days(path)
-      full = File.join(dir, path)
-      return nil unless File.exist?(full)
-
-      (Time.now - File.mtime(full)) / 86_400
-    end
   end
 end

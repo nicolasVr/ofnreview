@@ -47,16 +47,12 @@ FileUtils.mkdir_p(out_dir)
 
 scenarios = OfnReview::ScenarioDSL.load_file(scenario_file)
 
-# Unknown Flipper features are a mistake in the scenario file: fail before
-# running anything, the way OFN's own `feature:` metadata does (spec_helper.rb).
-scenarios.each do |scenario|
-  scenario.toggles.each do |toggle|
-    next if OpenFoodNetwork::FeatureToggle::CURRENT_FEATURES.key?(toggle.name.to_s)
-
-    raise ArgumentError, "#{scenario.title}: unknown feature toggle #{toggle.name.inspect} " \
-                         "(see OpenFoodNetwork::FeatureToggle::CURRENT_FEATURES)"
-  end
-end
+# Toggles this tree does not define. On base that is expected for a toggle
+# the PR introduces (Flipper.enable still works for any name); on head it is
+# probably a typo. Recorded, not fatal, so base still produces evidence;
+# `scenario compare` flags names unknown on head.
+unknown_toggles = scenarios.flat_map(&:toggles).map { |t| t.name.to_s }.uniq
+  .reject { |name| OpenFoodNetwork::FeatureToggle::CURRENT_FEATURES.key?(name) }
 
 OFNREVIEW_EVIDENCE = OfnReview::ScenarioDSL::EvidenceFile.new(
   File.join(out_dir, "evidence.json"),
@@ -64,6 +60,7 @@ OFNREVIEW_EVIDENCE = OfnReview::ScenarioDSL::EvidenceFile.new(
     "ref" => ENV["OFNREVIEW_REF"],
     "sha" => ENV["OFNREVIEW_SHA"],
     "file" => scenario_file,
+    "unknown_toggles" => unknown_toggles,
   }
 )
 

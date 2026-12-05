@@ -39,7 +39,7 @@ module OfnReview
                                   path: file.path, line: line.number,
                                   hint: "Use pending inside a single example, with the reason.")
             end
-            if text.match?(/\A\s*(fit|fdescribe|fcontext|focus)\b/)
+            if text.match?(/\A\s*(fit|fdescribe|fcontext|focus)\b/) || text.match?(/\b(focus|fit):\s*true\b/)
               findings << finding(:error, "focused spec left in", path: file.path, line: line.number)
             end
           end

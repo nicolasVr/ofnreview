@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "securerandom"
+require "uri"
 
 module OfnReview
   # A PostgreSQL database that ofnreview creates for one run and then drops.
@@ -67,25 +68,14 @@ module OfnReview
 
     def url
       db = @config.db
-      "postgres://#{db[:username]}:#{db[:password]}@#{db[:host]}:#{db[:port]}/#{@name}"
+      user = URI.encode_www_form_component(db[:username])
+      password = URI.encode_www_form_component(db[:password])
+      "postgres://#{user}:#{password}@#{db[:host]}:#{db[:port]}/#{@name}"
     end
 
     # Environment for an OFN process that must use this database only.
     def env = { "DATABASE_URL" => url }
 
-    def psql(sql) = Shell.run("psql", *conn, "-d", @name, "-Atc", sql, env: pg_env)
-
-    # Drop every ofnreview database left by crashed runs.
-    def self.cleanup(config)
-      db = config.db
-      list = Shell.run("psql", "-h", db[:host], "-p", db[:port], "-U", db[:username], "-d", "postgres", "-Atc",
-                       "select datname from pg_database where datname like '#{Config::DB_PREFIX}%'",
-                       env: { "PGPASSWORD" => db[:password] })
-      list.stdout.split("\n").reject { |n| unsafe?(n) }.each do |name|
-        Shell.run("dropdb", "-h", db[:host], "-p", db[:port], "-U", db[:username], "--if-exists", "--force", name,
-                  env: { "PGPASSWORD" => db[:password] })
-      end
-    end
 
     private
 

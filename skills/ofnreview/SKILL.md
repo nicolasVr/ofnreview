@@ -11,8 +11,8 @@ how to turn a feature on is the bottleneck. Your job is to hand them evidence,
 not prose.
 
 Tool: `ofnreview` (`~/ofnreview/ofnreview/bin/ofnreview`, run from the OFN
-checkout or with `OFN_DIR`). Read-only on GitHub, never touches the dev/test
-databases or the checkout.
+checkout or with `OFN_DIR`). Read-only on GitHub; never modifies the checkout;
+never writes to the dev/test databases (`doctor` only reads the dev DB).
 
 ## Workflow
 

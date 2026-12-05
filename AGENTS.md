@@ -16,9 +16,11 @@ test sheet for non-developer testers. Plan and rationale: `docs/` and `README.md
   OFN's own bundle provides (RSpec, Capybara, Cuprite, FactoryBot, Rails).
 - **Never modify the OFN checkout** (`OFN_DIR`). Build in worktrees under
   `OFNREVIEW_HOME` (`Workspace`).
-- **Databases**: only through `ThrowawayDb` (names start with `ofnreview_`).
-  Never connect to, migrate or drop `open_food_network_dev`,
-  `open_food_network_test` or `open_food_network_prod`.
+- **Databases**: create, migrate and drop only through `ThrowawayDb` (names
+  start with `ofnreview_`). Never write to, migrate or drop
+  `open_food_network_dev`, `open_food_network_test` or `open_food_network_prod`.
+  The one exception is reading: `doctor` runs SELECT-only queries on the dev
+  database to tell whether it is migrated and seeded.
 - **Read-only GitHub**: `gh` for reading only. Never comment, label, push, or
   open/edit PRs or issues.
 - **Public repo**: no secrets, no Slack content, no personal data in code,
