@@ -39,7 +39,9 @@ module OfnReview
                              env: tpl.env.merge("RAILS_ENV" => "test", "DISABLE_SPRING" => "1"))
       unless result.ok?
         tpl.drop
-        raise Error, "schema load failed for #{workspace.ref}: #{result.stderr.lines.last(5).join}"
+        lines = "#{result.stdout}\n#{result.stderr}".lines.map(&:rstrip)
+        cause = lines.find { |l| l.match?(/Could not find|Error|error:|ActiveRecord::|PG::/) && !l.lstrip.start_with?("from ") }
+        raise Error, "schema load failed for #{workspace.ref}: #{cause || lines.last(3).join(' ')}"
       end
       tpl
     end

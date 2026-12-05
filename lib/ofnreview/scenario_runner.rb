@@ -46,7 +46,7 @@ module OfnReview
       template = ThrowawayDb.template_for(@config, workspace)
       db = ThrowawayDb.new(@config, label: "scenario").create(template: template.name)
       begin
-        compile_test_packs(workspace, db)
+        workspace.compile_test_packs(env(db, workspace))
         result = run_spec(workspace, db)
       ensure
         db.drop
@@ -73,22 +73,6 @@ module OfnReview
       )
     end
 
-    # The first browser request of a fresh worktree compiles the test packs,
-    # which takes minutes and would outlast Capybara's waits (the step would be
-    # recorded as a pending-connection error). Compile up front instead: same
-    # output as the on-demand compile, into the test env's public_output_path
-    # (config/shakapacker.yml).
-    def compile_test_packs(workspace, db)
-      manifest = File.join(workspace.path, "public", "packs-test", "manifest.json")
-      return if File.exist?(manifest)
-
-      warn "ofnreview: compiling test assets in #{workspace.path} (once per ref, a few minutes)…"
-      result = Shell.run("bundle", "exec", "rails", "shakapacker:compile",
-                         chdir: workspace.path, env: env(db, workspace))
-      return if result.ok?
-
-      raise Error, "asset compile failed in #{workspace.path}: #{result.stderr.lines.last(5).join}"
-    end
 
     def run_spec(workspace, db)
       Shell.run("bundle", "exec", "rspec", SPEC, "--no-color",

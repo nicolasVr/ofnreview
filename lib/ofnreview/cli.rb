@@ -13,6 +13,7 @@ module OfnReview
       "scenario" => ["commands/scenario", "ScenarioCommand", "Seed and run scenarios; compare base and head"],
       "brief" => ["commands/brief", "BriefCommand", "Build the evidence pack and test sheet for a branch or PR"],
       "usage" => ["commands/usage", "UsageCommand", "Record and report LLM token use and cost per PR"],
+      "cleanup" => ["commands/cleanup", "CleanupCommand", "Drop leftover ofnreview databases and worktrees"],
     }.freeze
 
     module_function

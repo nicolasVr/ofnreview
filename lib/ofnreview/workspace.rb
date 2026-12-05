@@ -29,7 +29,25 @@ module OfnReview
         @git.git!("worktree", "add", "--detach", "--force", @path, @sha)
       end
       share_files
+      preflight!
       self
+    end
+
+    # Old refs can pin a Ruby or gems this machine does not have (OFN moved
+    # from Ruby 3.4 to 4.0 in late 2026). Say so plainly instead of failing
+    # later inside a schema load with a bundler backtrace.
+    def preflight!
+      want = File.read(File.join(@path, ".ruby-version")).strip
+      have = run("ruby", "-e", "print RUBY_VERSION")
+      unless have.ok? && have.out == want
+        raise Error, "#{@ref} (#{@sha[0, 10]}) needs Ruby #{want}, not installed here. " \
+                     "Use a ref based on current #{@config.base_ref}, or install that Ruby (rbenv install #{want})."
+      end
+      check = run("bundle", "check")
+      return if check.ok?
+
+      raise Error, "#{@ref} (#{@sha[0, 10]}) needs gems that are not installed (`bundle check` in #{@path}): " \
+                   "#{check.out.lines.first(3).join.strip}"
     end
 
     def remove
@@ -41,6 +59,24 @@ module OfnReview
 
     # Run a command inside the worktree with OFN's own bundle.
     def run(*cmd, env: {}) = Shell.run(*cmd, chdir: @path, env: env)
+
+    # The first browser request of a fresh worktree compiles the test packs,
+    # which takes minutes and outlasts Capybara's waits. Compile up front
+    # instead, into the test env's public_output_path (config/shakapacker.yml).
+    # `env` must point the app at a throwaway database (RAILS_ENV=test).
+    def compile_test_packs(env)
+      manifest = File.join(@path, "public", "packs-test", "manifest.json")
+      return if File.exist?(manifest)
+
+      warn "ofnreview: compiling test assets in #{@path} (once per tree, a few minutes)…"
+      result = run("bundle", "exec", "rails", "shakapacker:compile", env: env)
+      return if result.ok?
+
+      output = "#{result.stdout}\n#{result.stderr}".lines.map(&:rstrip).reject(&:empty?)
+      cause = output.find { |l| l.match?(/ERROR|Error|error/) } || output.last
+      hint = node_modules_shared? ? "" : " (node_modules is shared from #{@config.ofn_dir}, whose yarn.lock differs)"
+      raise Error, "asset compile failed in #{@path}: #{cause}#{hint}"
+    end
 
     def node_modules_shared?
       main = File.join(@config.ofn_dir, "yarn.lock")
@@ -58,8 +94,11 @@ module OfnReview
       end
 
       target = File.join(@path, "node_modules")
-      return if File.exist?(target) || !node_modules_shared?
+      return if File.exist?(target) || File.symlink?(target)
 
+      # Shared even when yarn.lock differs (usually a few dependabot bumps):
+      # installing JS packages per worktree would be an install, which needs
+      # the operator's approval. Commands report the mismatch.
       File.symlink(File.join(@config.ofn_dir, "node_modules"), target)
     end
   end
