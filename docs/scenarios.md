@@ -89,7 +89,7 @@ Rules:
       "events": [
         {"type": "step", "index": 1, "title": "Open the order cycles page", "status": "ok",
          "path": "/admin/order_cycles", "http_status": 200, "queries": 87,
-         "screenshot": "s1-step-1.png", "js_errors": [], "error": null, "ms": 840},
+         "screenshot": "s1-step-1.png", "js_errors": [], "server_errors": [], "error": null, "ms": 840},
         {"type": "verify", "index": 2, "title": "the linked variant is offered", "status": "fail",
          "message": "expected to find text \"Apple\"…", "screenshot": "s1-verify-2.png"}
       ]
@@ -99,6 +99,16 @@ Rules:
 ```
 
 Statuses: `ok`, `error` (step raised), `pass`, `fail` (verify).
+
+A step's query count covers the SQL its block caused, including the queries of
+OFN's requests while the block runs. A request that is still in flight when the
+block returns is not counted: a step that clicks "Add to cart" has to wait for
+the cart to be saved if its count is to mean anything (the example scenario
+does that by waiting for the shopfront's saved state).
+
+When `setup`, a toggle or `login_as` raises, the scenario has no steps to
+compare: the evidence holds one `setup` event with index 0 and the exception,
+and no other event.
 
 ## Comparison
 
