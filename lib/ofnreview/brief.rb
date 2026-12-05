@@ -72,7 +72,7 @@ module OfnReview
         matching = specs.select { |s| related?(file.path, s) }
         status = if matching.any? { |s| biting.include?(s) } then "spec bites (measured)"
                  elsif matching.any? then "spec changed (not proved)"
-                 else "no spec evidence"
+                 else "no dedicated spec"
                  end
         { path: file.path, lines: file.added.size, specs: matching, status: status }
       end
@@ -225,8 +225,8 @@ module OfnReview
 
       lines = ["## Changed code and its evidence", "", "| File | Lines added | Evidence |", "|---|---|---|"]
       rows.each { |r| lines << "| `#{r[:path]}` | #{r[:lines]} | #{r[:status]}#{r[:specs].any? ? " (#{r[:specs].map { |s| File.basename(s) }.join(', ')})" : ''} |" }
-      uncovered = rows.count { |r| r[:status] == "no spec evidence" }
-      lines << "" << "#{uncovered} file(s) without spec evidence: read those first." if uncovered.positive?
+      uncovered = rows.count { |r| r[:status] == "no dedicated spec" }
+      lines << "" << "#{uncovered} file(s) without a dedicated spec (maybe covered indirectly): read those first." if uncovered.positive?
       lines.join("\n")
     end
 
