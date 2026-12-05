@@ -52,8 +52,11 @@ module OfnReview
       def self.outlines(files)
         return [] if files.nil? || files.empty?
 
-        require_relative "../scenario_outline"
-        files.flat_map { |f| ScenarioOutline.load(f) }
+        require_relative "../app/scenario_dsl"
+        files.flat_map { |f| ScenarioDSL.load_file(f) }.map do |sc|
+          { title: sc.title, login: sc.login&.to_s, issue: sc.issue,
+            events: sc.events.map { |e| { type: e.type, title: e.title } } }
+        end
       end
 
       def self.usage_for(config, pr)
