@@ -186,15 +186,28 @@ module OfnReview
       end
     end
 
+    # Recorded totals for one PR (Hash with "total_tokens" and "cost"), or nil.
+    def pr_totals(config, pr)
+      row = Ledger.new(config.usage_file).summary(pr: pr)[:prs].first
+      row && { "total_tokens" => row[:totals]["total_tokens"] || row[:totals][:total_tokens],
+               "cost" => row[:totals]["cost"] || row[:totals][:cost] }
+    end
+
     # Usage totals of one session file, streaming it line by line.
     def file_totals(path, since: nil, until_time: nil)
       totals = Totals.new
       File.foreach(path) do |line|
         record = parse_line(line)
-        next unless record && record["type"] == "message"
+        next unless record
 
-        message = record["message"]
-        next unless message.is_a?(Hash) && message["role"] == "assistant"
+        # Billed calls: assistant messages, and pi's own `usage` records such
+        # as cache warming (`"kind":"cache_warm"`), which also cost money.
+        message = case record["type"]
+                  when "message" then record["message"]
+                  when "usage" then record
+                  end
+        next unless message.is_a?(Hash)
+        next if record["type"] == "message" && message["role"] != "assistant"
 
         usage = message["usage"]
         next unless usage.is_a?(Hash)

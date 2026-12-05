@@ -153,7 +153,7 @@ module OfnReview
                 "#{t[:cache_read]} | #{t[:cache_write]} | #{t[:total_tokens]} | #{money(t[:cost])} |"
 
         lines = ["## LLM usage per PR", "",
-                 "| PR | Sessions | Assistant msgs | Input | Output | Cache read | Cache write | Total tokens | Cost |",
+                 "| PR | Sessions | Billed calls | Input | Output | Cache read | Cache write | Total tokens | Cost |",
                  "|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
                  *rows,
                  "",

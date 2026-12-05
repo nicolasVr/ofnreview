@@ -60,9 +60,7 @@ module OfnReview
         return nil unless pr
 
         require_relative "../usage"
-        Usage.new(config).pr_totals(pr)
-      rescue LoadError, NoMethodError, StandardError
-        nil
+        Usage.pr_totals(config, pr)
       end
 
       QUERY = <<~GRAPHQL
