@@ -1,0 +1,5 @@
+/work/
+/runs/
+*.png
+!docs/**/*.png
+.DS_Store

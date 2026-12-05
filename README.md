@@ -1,0 +1,58 @@
+# ofnreview
+
+Evidence for [Open Food Network](https://github.com/openfoodfoundation/openfoodnetwork)
+pull requests.
+
+OFN's review and testing capacity is small: three core developers do most
+reviews, and a few volunteers test on shared staging servers. A PR usually
+arrives as a diff plus prose, and reviewers and testers then produce the
+verification themselves. ofnreview moves that work to the author's side, so a
+PR arrives with evidence a reviewer can trust and a tester can follow.
+
+Status: early, used by its authors on their own OFN PRs.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `ofnreview doctor` | Checks that the dev environment tells the truth (Ruby/Node versions, dev DB migrated, seeds, stale `node_modules`, Chrome, disk). |
+| `ofnreview check` | Deterministic pre-flight on the branch diff, in seconds: data migrations missing for new constraints, feature toggles a tester must enable, edited migrations, locale files, debug code, swagger deletions, PR description gaps, rubocop/haml-lint on changed lines. |
+| `ofnreview prove` | Measured checks: each new spec must fail without the fix. |
+| `ofnreview scenario` | Runs a scenario (data + browser steps + expectations) on base and head and compares them: fixed, regression, pre-existing. See [docs/scenarios.md](docs/scenarios.md). |
+| `ofnreview brief` | Builds the evidence pack and a "How to test" sheet for non-developer testers. |
+| `ofnreview metrics` | Review and testing metrics from GitHub, to measure whether any of this helps. |
+| `ofnreview usage` | Records LLM token use and cost per PR. |
+
+## Requirements
+
+A working native OFN development setup (see OFN's `GETTING_STARTED.md`): the
+Ruby version OFN pins, PostgreSQL, Redis, Chrome, and `gh` for GitHub data.
+ofnreview itself uses only Ruby's standard library.
+
+```
+git clone https://github.com/nicolasVr/ofnreview
+export PATH="$PWD/ofnreview/bin:$PATH"
+cd ~/path/to/openfoodnetwork   # or set OFN_DIR
+ofnreview doctor
+ofnreview check
+```
+
+Environment: `OFN_DIR` (OFN checkout), `OFNREVIEW_HOME` (worktrees, caches,
+runs), `OFN_BASE_REF` (default `upstream/master`), and OFN's usual
+`OFN_DB_*` variables.
+
+## Safety
+
+- Never modifies your OFN checkout: base and head are built in git worktrees.
+- Only creates and drops its own databases (`ofnreview_*`); never touches
+  your development or test databases.
+- Read-only on GitHub: it never comments, labels or edits anything. The
+  evidence pack is a draft for a human to post.
+
+## Where the rules come from
+
+Each check cites its source: the OFN agent-guidance files (GOAT), OFN's
+review checklist, or a real incident (for example, the data-migration check
+comes from the May 2026 production bug caused by a required association
+merged without a data migration). `script/replay-merged` replays the checks on
+recently merged upstream PRs to measure noise.

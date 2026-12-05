@@ -1,0 +1,39 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Replay `ofnreview check` on recently merged upstream PRs.
+#
+# Merged PRs were accepted by maintainers, so every error or warning here is a
+# candidate false positive (or a real issue that slipped through). Used to
+# measure noise before trusting a check.
+#
+#   script/replay-merged [COUNT]      (default 60, newest first)
+
+require_relative "../lib/ofnreview"
+require_relative "../lib/ofnreview/github"
+require_relative "../lib/ofnreview/check"
+require_relative "../lib/ofnreview/commands/check"
+
+count = (ARGV[0] || 60).to_i
+config = OfnReview::Config.new
+git = OfnReview::Git.new(config.ofn_dir)
+merges = git.git!("log", "upstream/master", "--merges", "--first-parent", "--format=%H %s", "-n", (count * 2).to_s)
+  .lines.filter_map { |l| l.match(/\A(\h+) Merge pull request #(\d+) from (\S+)/)&.captures }
+  .reject { |_, _, from| from.start_with?("openfoodfoundation/dependabot", "dependabot") }
+  .first(count)
+
+totals = Hash.new(0)
+merges.each do |sha, number, _|
+  diff = git.branch_diff("#{sha}^1", head: "#{sha}^2", working: false)
+  ctx = OfnReview::Check::Context.new(diff: diff, git: git, config: config, pr_body: nil)
+  findings = OfnReview::Commands::CheckCommand.run_checks(ctx, fast: true)
+  flagged = findings.reject { |f| f.severity == :info }
+  flagged.each { |f| totals[[f.check, f.severity]] += 1 }
+  next if flagged.empty?
+
+  puts "##{number} (#{diff.files.size} files)"
+  flagged.each { |f| puts "  #{f.severity} [#{f.check}] #{f.location}: #{f.message}" }
+end
+
+puts "", "PRs replayed: #{merges.size}"
+totals.sort_by { |(_, sev), n| [sev.to_s, -n] }.each { |(check, sev), n| puts format("  %-5s %-20s %d", sev, check, n) }
