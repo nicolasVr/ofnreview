@@ -15,10 +15,14 @@ module OfnReview
 
     # Variables that would make a child process use our Ruby or bundle
     # instead of the one the target directory asks for.
-    LEAKY_ENV = %w[RBENV_VERSION BUNDLE_GEMFILE BUNDLE_BIN_PATH RUBYOPT RUBYLIB GEM_HOME GEM_PATH].freeze
+    # Same for Node: a tool run under `nodenv exec` (pi, for one) exports
+    # NODENV_VERSION and puts one Node version first in PATH, which would
+    # override OFN's .node-version.
+    LEAKY_ENV = %w[RBENV_VERSION NODENV_VERSION BUNDLE_GEMFILE BUNDLE_BIN_PATH RUBYOPT RUBYLIB GEM_HOME GEM_PATH].freeze
+    PINNED_PATH = %r{/\.(?:nodenv|rbenv)/(?:versions/[^/]+/bin|libexec)\z}
 
     def run(*cmd, chdir: Dir.pwd, env: {}, input: nil)
-      child_env = LEAKY_ENV.to_h { |k| [k, nil] }.merge(env)
+      child_env = LEAKY_ENV.to_h { |k| [k, nil] }.merge("PATH" => clean_path).merge(env)
       stdout, stderr, status = Open3.capture3(child_env, *cmd.flatten.map(&:to_s), chdir: chdir, stdin_data: input)
       Result.new(stdout: stdout, stderr: stderr, status: status)
     rescue Errno::ENOENT => e
@@ -30,6 +34,11 @@ module OfnReview
       return result if result.ok?
 
       raise Error, "command failed: #{cmd.flatten.join(' ')}\n#{result.stderr.strip}"
+    end
+
+    def clean_path
+      ENV.fetch("PATH", "").split(File::PATH_SEPARATOR).reject { |dir| dir.match?(PINNED_PATH) }
+        .uniq.join(File::PATH_SEPARATOR)
     end
 
     def which(name)

@@ -44,8 +44,13 @@ runs), `OFN_BASE_REF` (default `upstream/master`), and OFN's usual
 ## Safety
 
 - Never modifies your OFN checkout: base and head are built in git worktrees.
-- Only creates and drops its own databases (`ofnreview_*`); never touches
-  your development or test databases.
+- Only creates and drops its own databases (`ofnreview_*`); never writes to
+  your development or test databases (`doctor` only reads the dev database).
+- When a ref's `yarn.lock` differs from your checkout's, installs that ref's JS
+  packages from yarn's offline cache inside its own worktree; otherwise shares
+  your `node_modules`.
+- Runs OFN commands with the Ruby and Node versions OFN pins, even when it is
+  itself launched from a tool that pins other versions (`nodenv exec`, `rbenv`).
 - Read-only on GitHub: it never comments, labels or edits anything. The
   evidence pack is a draft for a human to post.
 

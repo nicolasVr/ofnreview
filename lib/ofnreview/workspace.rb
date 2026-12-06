@@ -95,10 +95,23 @@ module OfnReview
 
       target = File.join(@path, "node_modules")
       return if File.exist?(target) || File.symlink?(target)
+      return File.symlink(File.join(@config.ofn_dir, "node_modules"), target) if node_modules_shared?
 
-      # Shared even when yarn.lock differs (usually a few dependabot bumps):
-      # installing JS packages per worktree would be an install, which needs
-      # the operator's approval. Commands report the mismatch.
+      install_node_modules(target)
+    end
+
+    # yarn.lock differs from the checkout's: install this tree's own packages
+    # from yarn's offline cache, inside the worktree only (authorized by
+    # Nicolas, 5 Dec 2026). If the cache lacks a package, fall back to sharing
+    # the checkout's node_modules and say so.
+    def install_node_modules(target)
+      warn "ofnreview: yarn.lock differs from the checkout; installing JS packages offline in #{@path}…"
+      result = run("yarn", "install", "--frozen-lockfile", "--offline", "--non-interactive", "--silent")
+      return if result.ok?
+
+      FileUtils.rm_rf(target) if File.directory?(target) && target.start_with?(File.join(@config.home, "worktrees"))
+      warn "ofnreview: offline yarn install failed (#{result.stderr.lines.find { |l| l.include?('error') }&.strip}); " \
+           "sharing the checkout's node_modules instead"
       File.symlink(File.join(@config.ofn_dir, "node_modules"), target)
     end
   end
