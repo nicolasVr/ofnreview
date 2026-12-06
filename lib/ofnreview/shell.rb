@@ -18,7 +18,11 @@ module OfnReview
     # Same for Node: a tool run under `nodenv exec` (pi, for one) exports
     # NODENV_VERSION and puts one Node version first in PATH, which would
     # override OFN's .node-version.
-    LEAKY_ENV = %w[RBENV_VERSION NODENV_VERSION BUNDLE_GEMFILE BUNDLE_BIN_PATH RUBYOPT RUBYLIB GEM_HOME GEM_PATH].freeze
+    # rbenv and nodenv also export the directory they read the version file
+    # from (RBENV_DIR, NODENV_DIR): left set, a worktree would get the Ruby of
+    # the directory ofnreview was started from, not its own.
+    LEAKY_ENV = %w[RBENV_VERSION RBENV_DIR NODENV_VERSION NODENV_DIR BUNDLE_GEMFILE BUNDLE_BIN_PATH RUBYOPT RUBYLIB
+                   GEM_HOME GEM_PATH].freeze
     PINNED_PATH = %r{/\.(?:nodenv|rbenv)/(?:versions/[^/]+/bin|libexec)\z}
 
     def run(*cmd, chdir: Dir.pwd, env: {}, input: nil)
