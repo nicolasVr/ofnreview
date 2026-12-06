@@ -234,6 +234,9 @@ module OfnReview
       totals = p["totals"] || {}
       lines = ["**Do the new specs bite?** (measured, specs run with and without the fix)", ""]
       pack_head = @in.git.git!("rev-parse", @in.head).strip
+      if @in.working && !@in.git.dirty_files.empty?
+        lines << "_Uncommitted changes are not proved: `prove` runs on commits._" << ""
+      end
       if p["head"] && p["head"] != pack_head
         lines << "**Warning: these results are for `#{p['head'][0, 10]}`, this pack is for `#{pack_head[0, 10]}`.** " \
                  "Rerun `ofnreview prove` on the current head before trusting them." << ""
@@ -253,7 +256,11 @@ module OfnReview
       flaky = examples.count { |e| e["flaky"] }
       notes << "#{flaky} passed only on rerun" if flaky.positive?
       unless notes.empty?
-        lines << "" << "Not counted against the PR: #{notes.join('; ')} (details in the prove report)."
+        lines << "" << "Not counted against the PR: #{notes.join('; ')}. Check them:"
+        examples.select { |e| %w[environment pre-existing accepted].include?(e["status"]) || e["flaky"] }.each do |e|
+          label = e["flaky"] && !%w[environment pre-existing accepted].include?(e["status"]) ? "passed on rerun" : e["status"]
+          lines << "- #{label}: `#{e['location']}` #{e['description']}"
+        end
       end
       lines.join("\n")
     end

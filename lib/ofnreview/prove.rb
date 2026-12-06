@@ -82,12 +82,31 @@ module OfnReview
     end
 
     # A failure with the fix: this machine, an old failure, or the PR.
+    # Biased towards `broken`: a false alarm costs a rerun, a hidden
+    # regression costs a production bug.
     def self.head_failure(head, reverted, new)
-      return :environment if environmental?(head)
-      return :pre_existing if new == false && reverted&.status == "failed" && reverted.exception == head.exception
+      if environmental?(head)
+        # Same kind of error without the fix (a busy port fails both trees):
+        # this machine. Passing without the fix: the change may cause it
+        # (a slow page, a new bind). Reported as broken, with an explanation.
+        return reverted&.status == "passed" ? :broken : :environment
+      end
+      return :pre_existing if new == false && same_failure?(head, reverted)
 
       :broken
     end
+
+    # Same exception class and same first message line, once numbers that
+    # vary between runs (ids, ports, addresses, timings) are blanked.
+    def self.same_failure?(head, reverted)
+      return false unless reverted&.status == "failed" && reverted.exception == head.exception
+
+      a = failure_text(head.error)
+      b = failure_text(reverted.error)
+      a.empty? || b.empty? || a == b
+    end
+
+    def self.failure_text(message) = message.to_s.gsub(/0x\h+|\d+/, "#").strip
 
     # Status strings only (kept for callers and tests that have no examples).
     def self.classify(head_status:, reverted_status:, new:)
@@ -180,9 +199,11 @@ module OfnReview
       def apply_rerun(rerun)
         return self unless rerun&.parsed?
 
-        again = rerun.examples.to_h { |e| [[e.path, e.full_description], e] }
+        by_id = rerun.examples.select(&:id).to_h { |e| [e.id, e] }
+        by_name = rerun.examples.to_h { |e| [[e.path, e.full_description], e] }
         @examples = @examples.map do |e|
-          second = again[[e.path, e.full_description]]
+          # Prefer the id: loops can give several examples the same description.
+          second = (e.id && by_id[e.id]) || by_name[[e.path, e.full_description]]
           next e unless e.status == "failed" && second
 
           second.dup.tap do |r|
@@ -279,6 +300,8 @@ module OfnReview
 
       reports = File.join(@config.home, "runs", "prove-#{resolve(git, head_ref)[0, 10]}")
       FileUtils.mkdir_p(reports)
+      # Reports from an earlier run on the same head would mix with this one.
+      FileUtils.rm_f(Dir[File.join(reports, "*.json")])
 
       head_ws = workspace(head_ref, "prove-head")
       @head_sha = head_ws.sha
@@ -303,6 +326,9 @@ module OfnReview
       # Rerun once what could be noise: every failure with the fix, and
       # environment-looking failures without it (others are the expected bites).
       rerun!(head_ws, head_db, head_run, reports, "head-rerun") { |e| e.status == "failed" }
+      # Other reverted failures are not rerun: they are the expected bites, and
+      # rerunning them would double the slow leg. A flaky one can therefore
+      # count as a bite.
       rerun!(reverted_ws, revert_db, revert_run, reports, "reverted-rerun") { |e| self.class.environmental?(e) }
       base_lists, base_note = base_examples(base_ws, database("prove-base", template), specs, reports, git)
 
@@ -484,7 +510,8 @@ module OfnReview
         counts[verdict] += 1
         counts[:flaky] += 1 if example.retried && example.status == "passed"
         (@results[path] ||= { counts: counts, examples: [] })[:examples] << {
-          status: LABELS[verdict], location: "#{path}:#{example.line}", description: example.full_description,
+          status: LABELS[verdict], location: example.line ? "#{path}:#{example.line}" : path,
+          description: example.full_description,
           new: new, error: example.error, exception: example.exception,
           flaky: example.retried && example.status == "passed" ? example.first_error : nil
         }.compact
@@ -549,8 +576,13 @@ module OfnReview
     def example_finding(path, example, verdict, new, reverted = nil)
       case verdict
       when :broken
+        hint = "#{example.exception}: #{example.error}"
+        if self.class.environmental?(example)
+          hint += ". This kind of error often comes from the machine, but the example passes without the " \
+                  "fix, so the change may cause it (a slower page, a new port bind). Rerun prove to confirm."
+        end
         finding(:error, "fails with the fix: #{example.full_description}",
-                path: path, line: example.line, hint: "#{example.exception}: #{example.error}")
+                path: path, line: example.line, hint: hint)
       when :environment
         finding(:warn, "could not run on this machine (#{ENVIRONMENT_ERRORS.fetch(example.exception.to_s, 'test assets missing')}), " \
                        "not a result about the PR: #{example.full_description}",
@@ -558,13 +590,15 @@ module OfnReview
       when :pre_existing
         finding(:warn, "fails without the PR too (same #{example.exception}): #{example.full_description}",
                 path: path, line: example.line,
-                hint: "Not caused by this PR's code. Check it on master or CI. #{example.error}")
+                hint: "Same error without the PR's code, so probably not caused by it; check on master or CI. " \
+                      "With the fix: #{example.error} Without: #{reverted&.error}")
       when :accepted
         finding(:info, "passes without the fix, accepted by the author as a guard: #{example.full_description}",
                 path: path, line: example.line)
       when :no_bite
+        key = example.line ? "#{path}:#{example.line}" : "\"#{example.full_description}\""
         hint = "Make the example fail without the change, or drop it. If it guards behaviour that must " \
-               "stay the same, accept it with --accept-no-bite #{path}:#{example.line} and say why in the PR."
+               "stay the same, accept it with --accept-no-bite #{key} and say why in the PR."
         if example.full_description.match?(/\b(404|401|403|not found|unauthori[sz]ed|forbidden)\b/i)
           hint = "Without the fix this request is refused too (a missing route also answers 404). " \
                  "Make it pass for the reason under test, e.g. pair it with an allowed request " \
@@ -605,7 +639,9 @@ module OfnReview
 
       command = Shell.run("ps", "-o", "args=", "-p", pid).out[0, 80]
       cwd = File.readlink("/proc/#{pid}/cwd") rescue nil # rubocop:disable Style/RescueModifier
-      "pid #{pid} (#{command}#{cwd ? ", in #{cwd}" : ''})"
+      cwd = cwd&.sub(Dir.home, "~")
+      details = [command, cwd && "in #{cwd}"].reject { |d| d.nil? || d.empty? }.join(", ")
+      details.empty? ? "pid #{pid}" : "pid #{pid} (#{details})"
     end
 
     def kept_note
