@@ -56,3 +56,7 @@ review checklist, or a real incident (for example, the data-migration check
 comes from the May 2026 production bug caused by a required association
 merged without a data migration). `script/replay-merged` replays the checks on
 recently merged upstream PRs to measure noise.
+
+## Licence
+
+[AGPL-3.0](LICENSE), the same licence as Open Food Network.

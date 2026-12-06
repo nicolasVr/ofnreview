@@ -5,12 +5,12 @@ module OfnReview
     # Feature toggles a tester must turn on, found in the diff.
     #
     # Testers and instance managers repeatedly lost time not knowing which
-    # flipper key to enable, or the `Spree::User;<id>` actor syntax (#testing,
-    # #frontshop-uplift, 2026). The evidence pack must say how to turn it on.
+    # flipper key to enable, or the `Spree::User;<id>` actor syntax (tester
+    # feedback, 2026). The evidence pack must say how to turn it on.
     class FeatureToggles < Check
       describe id: "feature-toggle",
                summary: "Code behind a feature toggle: the test sheet must say how to enable it",
-               source: "#testing and #frontshop-uplift threads, 2026"
+               source: "Recurring tester questions about enabling toggles, 2026"
 
       TOGGLE_FILE = "lib/open_food_network/feature_toggle.rb"
       USE = /FeatureToggle\.(?:enabled|disabled)\?\(\s*[:"']([\w-]+)|feature:\s*:([\w-]+)|Flipper\.(?:enable|disable|enabled\?)\(\s*[:"']([\w-]+)/
@@ -46,7 +46,7 @@ module OfnReview
     class ApiSurface < Check
       describe id: "api-surface",
                summary: "API or DFC behaviour changed",
-               source: "#api and #dfc-ofn threads, 2026; GOAT antipatterns.md AP-008"
+               source: "Integrator feedback on API/DFC changes, 2026; GOAT antipatterns.md AP-008"
 
       # A partial rswag run deletes whole endpoint sections (AP-008), not a few lines.
       SWAGGER_NET_DELETIONS = 15

@@ -32,7 +32,7 @@ module OfnReview
     class DataMigrationNeeded < Check
       describe id: "data-migration",
                summary: "New constraint on existing data without a data migration or backfill",
-               source: "S1 incident May 2026, PR #14249 (#bugs); Taler config rename (#taler)"
+               source: "S1 production incident May 2026 (PR #14249); Taler payment config rename, 2026"
 
       REQUIRED_ASSOCIATION = /belongs_to\s+:(\w+).*optional:\s*false/
       PRESENCE = /validates\s+:(\w+)(?:\s*,\s*:(\w+))*.*presence:\s*true/
