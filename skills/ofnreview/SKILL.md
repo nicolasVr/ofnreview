@@ -72,9 +72,19 @@ Refs that pin a Ruby not installed here (OFN moved to Ruby 4.0.10 on 23 Nov
    - `ofnreview check [--head $H] [--pr N]`: fix errors; for each warning,
      fix it or say why it is fine.
    - `ofnreview prove [--head $H] --format json > /tmp/prove-N.json`
-     (~10 min the first time; system specs compile assets). Every new example
-     must `bite`. A `no-bite` example does not test the change: rewrite it.
-     A `broken` one fails with the fix.
+     (~10 min the first time; system specs compile assets). Failures are rerun
+     once before being judged. Every new example must `bite`.
+     - `broken`: fails with the fix. Read the exception before blaming the PR.
+     - `no-bite`: passes without the fix, so it does not test the change:
+       rewrite or drop it. If it deliberately checks that something stays the
+       same, ask Nicolas, then rerun with `--accept-no-bite file:line` and say
+       why in the PR.
+     - Not against the PR: `environment` (busy port, browser timeout, service
+       down: the report names the process holding a port), `pre-existing`
+       (an old example failing the same way without the PR), "passed only on
+       rerun" (cold start or flaky). Mention them; do not change the PR for them.
+     - Raw reports: `~/ofnreview/work/runs/prove-<sha>/` (`base-listing.json`
+       is a dry run: names only, no results).
    - With a scenario: `ofnreview scenario compare FILE [--head $H]`. Expect
      `fixed` for the issue's verifies and no `regression`. `pre-existing`
      failures are not caused by the PR: mention them, do not fix them here.

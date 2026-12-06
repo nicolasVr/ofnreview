@@ -95,9 +95,19 @@ class ReviewFixesTest < OfnReviewTest
       "examples" => [{ "status" => "no-bite", "location" => "spec/models/x_spec.rb:9", "description" => "X works" }],
     }
     brief = OfnReview::Brief.allocate
-    brief.instance_variable_set(:@in, OfnReview::Brief::Input.new(prove: prove))
+    git = Struct.new(:sha) { def git!(*) = "#{sha}\n" }.new("abc")
+    brief.instance_variable_set(:@in, OfnReview::Brief::Input.new(prove: prove, git: git, head: "HEAD"))
     text = brief.send(:prove_summary)
     assert_match(/Bites: 3, passes without the fix: 1/, text)
     assert_match(/no-bite: `spec\/models\/x_spec.rb:9` X works/, text)
+    refute_match(/Warning/, text, "no head in the JSON: nothing to compare")
+  end
+
+  def test_brief_warns_when_prove_ran_on_another_commit
+    brief = OfnReview::Brief.allocate
+    git = Struct.new(:sha) { def git!(*) = "#{sha}\n" }.new("5c6dac6978aaaa")
+    prove = { "head" => "c09e931dd9bbbb", "totals" => {}, "examples" => [] }
+    brief.instance_variable_set(:@in, OfnReview::Brief::Input.new(prove: prove, git: git, head: "HEAD"))
+    assert_match(/results are for `c09e931dd9`, this pack is for `5c6dac6978`/, brief.send(:prove_summary))
   end
 end

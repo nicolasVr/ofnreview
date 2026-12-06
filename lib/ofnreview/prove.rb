@@ -33,39 +33,85 @@ module OfnReview
     KEPT_FILES = ["db/schema.rb"].freeze
 
     LABELS = { bites: "bites", no_bite: "no-bite", broken: "broken", unchanged: "unchanged",
-               pending: "pending", unproven: "unproven" }.freeze
+               pending: "pending", unproven: "unproven", environment: "environment",
+               pre_existing: "pre-existing", accepted: "accepted" }.freeze
     LABEL_ORDER = LABELS.keys.freeze
+
+    # Failures that say something about this machine, not about the PR: a
+    # port held by another process, a browser that timed out on a cold start,
+    # a service that is down. A failing example is rerun once; if it still
+    # fails with one of these, it is reported as `environment`, not `broken`.
+    ENVIRONMENT_ERRORS = {
+      "Errno::EADDRINUSE" => "a port the spec needs is already in use",
+      "Ferrum::PendingConnectionsError" => "the browser timed out waiting for the page (often a cold start)",
+      "Ferrum::TimeoutError" => "the browser timed out",
+      "Ferrum::ProcessTimeoutError" => "Chrome did not start in time",
+      "Ferrum::DeadBrowserError" => "Chrome crashed",
+      "Net::ReadTimeout" => "a network read timed out",
+      "PG::ConnectionBad" => "PostgreSQL is not reachable",
+      "ActiveRecord::ConnectionNotEstablished" => "PostgreSQL is not reachable",
+      "Redis::CannotConnectError" => "Redis is not reachable",
+      "RedisClient::CannotConnectError" => "Redis is not reachable",
+    }.freeze
+
+    def self.environmental?(example)
+      return false unless example && example.status == "failed"
+
+      ENVIRONMENT_ERRORS.key?(example.exception.to_s) || example.error.to_s.include?(MISSING_ASSETS)
+    end
 
     def self.spec_file?(path) = path.match?(SPEC_FILE) && !path.match?(SUPPORT_DIR)
     def self.kept?(path) = KEPT_FILES.include?(path) || KEPT_PREFIXES.any? { |prefix| path.start_with?(prefix) } ||
                            path.match?(%r{\Aengines/[^/]+/spec/})
 
-    # One example: passes in head, fails in reverted = it tests the change.
-    # new is true, false, or nil when the merge-base version of its file could
-    # not be listed (then the example is reported as unchanged, not as no-bite).
-    def self.classify(head_status:, reverted_status:, new:)
-      return :broken if head_status == "failed"
-      return :pending if head_status == "pending"
-      return :bites if reverted_status == "failed"
+    # One example, after reruns: passes in head and fails in reverted = it
+    # tests the change. `head` and `reverted` are Run::Example or nil. `new` is
+    # true, false, or nil when the merge-base version of its file could not be
+    # listed (then the example is reported as unchanged, not as no-bite).
+    # `accepted`: the author declared it a "nothing changed" guard.
+    def self.verdict(head:, reverted:, new:, accepted: false)
+      return :unproven if head.nil?
+      return :pending if head.status == "pending"
+      return head_failure(head, reverted, new) if head.status == "failed"
+      return :unproven if reverted.nil? || environmental?(reverted)
+      return :bites if reverted.status == "failed"
+      return :unproven unless reverted.status == "passed"
+      return :unchanged unless new
 
-      if reverted_status == "passed"
-        new ? :no_bite : :unchanged
-      else
-        :unproven
-      end
+      accepted ? :accepted : :no_bite
+    end
+
+    # A failure with the fix: this machine, an old failure, or the PR.
+    def self.head_failure(head, reverted, new)
+      return :environment if environmental?(head)
+      return :pre_existing if new == false && reverted&.status == "failed" && reverted.exception == head.exception
+
+      :broken
+    end
+
+    # Status strings only (kept for callers and tests that have no examples).
+    def self.classify(head_status:, reverted_status:, new:)
+      head = Run::Example.new(status: head_status)
+      reverted = reverted_status && Run::Example.new(status: reverted_status)
+      verdict(head: head, reverted: reverted, new: new)
     end
 
     # The examples of one RSpec run, parsed from `--format json`.
     class Run
-      Example = Struct.new(:full_description, :status, :path, :line, :error, keyword_init: true)
+      # `retried`: failed first, then rerun once (status is the rerun's);
+      # `first_error`: the exception of the first attempt.
+      Example = Struct.new(:id, :full_description, :status, :path, :line, :error, :exception, :retried,
+                           :first_error, keyword_init: true)
 
       attr_reader :examples, :load_errors, :duration, :output, :messages
 
       def self.parse(text, output: nil, duration: nil)
         data = JSON.parse(text)
         examples = data.fetch("examples", []).map do |ex|
-          Example.new(full_description: normalize(ex["full_description"].to_s),
+          Example.new(id: ex["id"],
+                      full_description: normalize(ex["full_description"].to_s),
                       status: ex["status"].to_s,
+                      exception: ex.dig("exception", "class"),
                       path: example_file(ex),
                       line: (ex["line_number"] if ex["file_path"].to_s.delete_prefix("./") == example_file(ex)),
                       error: ex.dig("exception", "message").to_s.lines.first&.strip)
@@ -128,6 +174,26 @@ module OfnReview
       end
 
       def parsed? = @parsed
+
+      # Replace failed examples by their rerun result (matched by file and
+      # description), keeping the first attempt's error for the report.
+      def apply_rerun(rerun)
+        return self unless rerun&.parsed?
+
+        again = rerun.examples.to_h { |e| [[e.path, e.full_description], e] }
+        @examples = @examples.map do |e|
+          second = again[[e.path, e.full_description]]
+          next e unless e.status == "failed" && second
+
+          second.dup.tap do |r|
+            r.retried = true
+            r.first_error = "#{e.exception}: #{e.error}"
+            r.line ||= e.line
+          end
+        end
+        @index = nil
+        self
+      end
       def for_file(path) = examples.select { |e| e.path == path }
 
       # RSpec aborts the run when a spec file does not load, and says which one.
@@ -157,7 +223,8 @@ module OfnReview
 
     attr_reader :config, :base, :head
 
-    def initialize(config, base: nil, head: nil, specs: [], keep: false, format: :text, io: $stdout)
+    def initialize(config, base: nil, head: nil, specs: [], keep: false, format: :text, io: $stdout,
+                   accept_no_bite: [])
       @config = config
       @base = base || config.base_ref
       @head = head
@@ -168,6 +235,7 @@ module OfnReview
       @worktrees = []
       @databases = []
       @results = {} # path => { counts:, examples: [] }, for --format json
+      @accepted = accept_no_bite.map { |a| a.delete_prefix("./") }
     end
 
     # Runs the proof, prints the report and returns the exit status:
@@ -232,11 +300,15 @@ module OfnReview
       end
       head_run = run_with_assets(head_ws, head_db, specs, reports, "head")
       revert_run = run_with_assets(reverted_ws, revert_db, specs, reports, "reverted")
+      # Rerun once what could be noise: every failure with the fix, and
+      # environment-looking failures without it (others are the expected bites).
+      rerun!(head_ws, head_db, head_run, reports, "head-rerun") { |e| e.status == "failed" }
+      rerun!(reverted_ws, revert_db, revert_run, reports, "reverted-rerun") { |e| self.class.environmental?(e) }
       base_lists, base_note = base_examples(base_ws, database("prove-base", template), specs, reports, git)
 
       findings << finding(:info, "rspec: head #{duration(head_run.duration)}, " \
                                  "reverted #{duration(revert_run.duration)}, " \
-                                 "base listing #{duration(@base_listing_time.to_f)}; " \
+                                 "base listing (dry run, names only) #{duration(@base_listing_time.to_f)}; " \
                                  "raw reports in #{reports}")
       findings << base_note if base_note
       findings.concat(evaluate(specs, head_run, revert_run, base_lists))
@@ -287,6 +359,13 @@ module OfnReview
       [restore, delete]
     end
 
+    def rerun!(workspace, db, run, reports, prefix, &select)
+      ids = run.examples.select(&select).filter_map(&:id)
+      return if ids.empty?
+
+      run.apply_rerun(run_rspec(workspace, db, ids, File.join(reports, "#{prefix}.json")))
+    end
+
     # Any spec can render a layout; if packs turn out to be missing, compile
     # them and run again rather than report the examples as broken.
     def run_with_assets(workspace, db, specs, reports, prefix)
@@ -335,7 +414,7 @@ module OfnReview
       return [lists, nil] if existing.empty?
 
       started = Time.now
-      run = run_all(workspace, db, existing, tmp, "base", dry_run: true)
+      run = run_all(workspace, db, existing, tmp, "base-listing", dry_run: true)
       @base_listing_time = Time.now - started
       unless run.parsed? && run.load_errors.zero?
         return [lists.transform_values { :unknown },
@@ -400,31 +479,43 @@ module OfnReview
 
       examples.each do |example|
         new = self.class.new_example?(base_list, example.full_description)
-        verdict = self.class.classify(head_status: example.status,
-                                      reverted_status: reverted[example.full_description]&.status,
-                                      new: new)
+        other = reverted[example.full_description]
+        verdict = self.class.verdict(head: example, reverted: other, new: new, accepted: accepted?(path, example))
         counts[verdict] += 1
+        counts[:flaky] += 1 if example.retried && example.status == "passed"
         (@results[path] ||= { counts: counts, examples: [] })[:examples] << {
           status: LABELS[verdict], location: "#{path}:#{example.line}", description: example.full_description,
-          new: new, error: example.error
-        }
-        one = example_finding(path, example, verdict, new)
-        findings << one if one
+          new: new, error: example.error, exception: example.exception,
+          flaky: example.retried && example.status == "passed" ? example.first_error : nil
+        }.compact
+        findings.concat([example_finding(path, example, verdict, new, other), flaky_finding(path, example)].compact)
       end
 
       @results[path] ||= { counts: counts, examples: [] }
       [file_summary(path, examples.size, counts)] + findings
     end
 
+    def accepted?(path, example)
+      @accepted.include?("#{path}:#{example.line}") || @accepted.include?(example.full_description)
+    end
+
+    def flaky_finding(path, example)
+      return nil unless example.retried && example.status == "passed"
+
+      finding(:info, "failed once, passed on rerun (cold start or flaky): #{example.full_description}",
+              path: path, line: example.line, hint: "First attempt: #{example.first_error}")
+    end
+
     # Machine-readable result (`--format json`), read by `ofnreview brief`.
     def structured(report, elapsed)
       specs = @results.map do |path, r|
         LABELS.to_h { |key, label| [label.tr("-", "_"), r[:counts][key].to_i] }
-          .merge("file" => path, "load_error" => r[:load_error])
+          .merge("flaky" => r[:counts][:flaky].to_i, "file" => path, "load_error" => r[:load_error])
       end
-      totals = LABELS.values.to_h { |label| [label.tr("-", "_"), specs.sum { |row| row[label.tr("-", "_")] }] }
+      keys = LABELS.values.map { |label| label.tr("-", "_") } + ["flaky"]
+      totals = keys.to_h { |key| [key, specs.sum { |row| row[key].to_i }] }
       interesting = @results.values.flat_map { |r| r[:examples] }
-        .reject { |e| %w[unchanged bites].include?(e[:status]) && !e[:new] }
+        .reject { |e| %w[unchanged bites].include?(e[:status]) && !e[:new] && !e[:flaky] }
       {
         "head" => @head_sha, "merge_base" => @merge_base, "base" => @base, "seconds" => elapsed.round,
         "totals" => totals, "specs" => specs,
@@ -451,16 +542,29 @@ module OfnReview
 
     def file_summary(path, total, counts)
       parts = LABEL_ORDER.filter_map { |verdict| "#{counts[verdict]} #{LABELS[verdict]}" if counts[verdict].positive? }
+      parts << "#{counts[:flaky]} passed only on rerun" if counts[:flaky].positive?
       finding(:info, "#{total} example(s): #{parts.empty? ? 'no example ran' : parts.join(', ')}", path: path)
     end
 
-    def example_finding(path, example, verdict, new)
+    def example_finding(path, example, verdict, new, reverted = nil)
       case verdict
       when :broken
         finding(:error, "fails with the fix: #{example.full_description}",
-                path: path, line: example.line, hint: example.error)
+                path: path, line: example.line, hint: "#{example.exception}: #{example.error}")
+      when :environment
+        finding(:warn, "could not run on this machine (#{ENVIRONMENT_ERRORS.fetch(example.exception.to_s, 'test assets missing')}), " \
+                       "not a result about the PR: #{example.full_description}",
+                path: path, line: example.line, hint: environment_hint(example))
+      when :pre_existing
+        finding(:warn, "fails without the PR too (same #{example.exception}): #{example.full_description}",
+                path: path, line: example.line,
+                hint: "Not caused by this PR's code. Check it on master or CI. #{example.error}")
+      when :accepted
+        finding(:info, "passes without the fix, accepted by the author as a guard: #{example.full_description}",
+                path: path, line: example.line)
       when :no_bite
-        hint = "Make the example fail without the change, or drop it."
+        hint = "Make the example fail without the change, or drop it. If it guards behaviour that must " \
+               "stay the same, accept it with --accept-no-bite #{path}:#{example.line} and say why in the PR."
         if example.full_description.match?(/\b(404|401|403|not found|unauthori[sz]ed|forbidden)\b/i)
           hint = "Without the fix this request is refused too (a missing route also answers 404). " \
                  "Make it pass for the reason under test, e.g. pair it with an allowed request " \
@@ -469,6 +573,12 @@ module OfnReview
         finding(:warn, "passes without the fix: it does not test the change: #{example.full_description}",
                 path: path, line: example.line, hint: hint)
       when :unproven
+        if self.class.environmental?(reverted)
+          return finding(:warn, "not proved: without the fix it could not run on this machine " \
+                                "(#{reverted.exception}): #{example.full_description}",
+                         path: path, line: example.line, hint: environment_hint(reverted))
+        end
+
         finding(:warn, "not proved: did not run without the fix: #{example.full_description}",
                 path: path, line: example.line,
                 hint: "The reverted run stopped before running it; see the load or setup errors in this report.")
@@ -478,6 +588,24 @@ module OfnReview
         finding(:warn, "new example is pending: it tests nothing yet: #{example.full_description}",
                 path: path, line: example.line)
       end
+    end
+
+    # For a busy port, say which process holds it.
+    def environment_hint(example)
+      text = "#{example.exception}: #{example.error}"
+      port = example.error.to_s[/port (\d+)/, 1]
+      holder = port && port_holder(port)
+      holder ? "#{text}. Port #{port} is held by #{holder}; stop it and rerun." : text
+    end
+
+    def port_holder(port)
+      line = Shell.run("ss", "-ltnpH", "sport = :#{port}").out.lines.first.to_s
+      pid = line[/pid=(\d+)/, 1]
+      return nil unless pid
+
+      command = Shell.run("ps", "-o", "args=", "-p", pid).out[0, 80]
+      cwd = File.readlink("/proc/#{pid}/cwd") rescue nil # rubocop:disable Style/RescueModifier
+      "pid #{pid} (#{command}#{cwd ? ", in #{cwd}" : ''})"
     end
 
     def kept_note

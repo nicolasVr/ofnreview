@@ -133,7 +133,7 @@ module OfnReview
               else @in.head
               end
       lines = ["# Evidence pack: #{title}", "",
-               "Base `#{base_sha}` (#{@in.base}) → head `#{head_sha}`#{@in.working ? ' + uncommitted changes' : ''}. " \
+               "Base `#{base_sha}` (#{@in.base}) → head `#{head_sha}`#{uncommitted_note}. " \
                "#{@diff.files.size} file(s) changed."]
       lines << "Issue: ##{@in.issue['number']} #{@in.issue['title']}" if @in.issue
       areas = risk_areas.map { |a| a[:key] }
@@ -172,6 +172,13 @@ module OfnReview
     end
 
     def short_head = @in.git.git!("rev-parse", "--short", @in.head).strip
+
+    def uncommitted_note
+      return "" unless @in.working
+
+      dirty = @in.git.dirty_files
+      dirty.empty? ? "" : " + #{dirty.size} uncommitted file(s) (#{dirty.first(3).join(', ')}#{dirty.size > 3 ? ', …' : ''})"
+    end
 
     def accounts_table
       rows = SAMPLE_ACCOUNTS.map { |role, email| "| #{role} | `#{email}` |" }
@@ -226,10 +233,27 @@ module OfnReview
 
       totals = p["totals"] || {}
       lines = ["**Do the new specs bite?** (measured, specs run with and without the fix)", ""]
+      pack_head = @in.git.git!("rev-parse", @in.head).strip
+      if p["head"] && p["head"] != pack_head
+        lines << "**Warning: these results are for `#{p['head'][0, 10]}`, this pack is for `#{pack_head[0, 10]}`.** " \
+                 "Rerun `ofnreview prove` on the current head before trusting them." << ""
+      end
       lines << "Bites: #{totals['bites'].to_i}, passes without the fix: #{totals['no_bite'].to_i}, " \
                "broken: #{totals['broken'].to_i}, unchanged: #{totals['unchanged'].to_i}."
-      Array(p["examples"]).select { |e| %w[no-bite broken].include?(e["status"]) }.each do |e|
+      examples = Array(p["examples"])
+      examples.select { |e| %w[no-bite broken].include?(e["status"]) }.each do |e|
         lines << "- #{e['status']}: `#{e['location']}` #{e['description']}"
+      end
+      other = { "environment" => "could not run on this machine", "pre-existing" => "fails without the PR too",
+                "accepted" => "passes without the fix, accepted by the author as a guard" }
+      notes = other.filter_map do |status, meaning|
+        n = examples.count { |e| e["status"] == status }
+        "#{n} #{meaning}" if n.positive?
+      end
+      flaky = examples.count { |e| e["flaky"] }
+      notes << "#{flaky} passed only on rerun" if flaky.positive?
+      unless notes.empty?
+        lines << "" << "Not counted against the PR: #{notes.join('; ')} (details in the prove report)."
       end
       lines.join("\n")
     end

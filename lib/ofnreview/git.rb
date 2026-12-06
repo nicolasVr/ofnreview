@@ -41,7 +41,16 @@ module OfnReview
       diff
     end
 
-    def untracked = git!("ls-files", "--others", "--exclude-standard").split("\n")
+    # Merge and editor leftovers: never part of a change.
+    LEFTOVER = /(\.orig|\.rej|\.bak|\.swp|\.swo|~)\z|(\A|\/)\.#/
+
+    def untracked = git!("ls-files", "--others", "--exclude-standard").split("\n").grep_v(LEFTOVER)
+
+    # Uncommitted changes that count: modified tracked files and untracked
+    # files that are not leftovers.
+    def dirty_files
+      git!("status", "--porcelain").lines.map { |l| l[3..].strip }.grep_v(LEFTOVER)
+    end
 
     # Content of a file at a ref, or nil when it does not exist there.
     def show(ref, path)
