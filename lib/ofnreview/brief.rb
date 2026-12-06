@@ -2,6 +2,7 @@
 
 require "json"
 require_relative "check"
+require_relative "api_sheet"
 
 module OfnReview
   # The evidence pack: what a reviewer and a tester need, built from facts.
@@ -79,7 +80,23 @@ module OfnReview
     end
 
     def markdown
-      [header, test_sheet, evidence, coverage_section, questions, review_threads, provenance].compact.join("\n\n")
+      [header, ui_sheet, api_sheet&.markdown, evidence, coverage_section, questions, review_threads, provenance]
+        .compact.join("\n\n")
+    end
+
+    # Present when the PR changes documented API endpoints (or adds rswag paths).
+    def api_sheet
+      return @api_sheet if defined?(@api_sheet)
+
+      sheet = ApiSheet.new(git: @in.git, base: @in.git.merge_base(@in.base, @in.head),
+                           head: @in.working ? nil : @in.head, diff: @diff)
+      @api_sheet = sheet.endpoints.empty? ? nil : sheet
+    end
+
+    # The browser-oriented sheet, unless the PR is API-only.
+    def ui_sheet
+      api_only = api_sheet && risk_areas.none? { |a| a[:key] == :ui } && Array(@in.scenarios).empty?
+      api_only ? nil : test_sheet
     end
 
     private
@@ -256,6 +273,7 @@ module OfnReview
 
     def provenance
       lines = ["## Where this comes from", ""]
+      lines << "- From the PR's swagger documents and OFN's code: the API test sheet." if api_sheet
       lines << "- Measured by tools: pre-flight checks#{@in.prove ? ', spec bites' : ''}#{@in.compare ? ', scenario runs' : ''}."
       sources = ["diff"]
       sources << "issue ##{@in.issue['number']}" if @in.issue

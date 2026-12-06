@@ -19,7 +19,7 @@ Status: early, used by its authors on their own OFN PRs.
 | `ofnreview check` | Deterministic pre-flight on the branch diff, in seconds: data migrations missing for new constraints, feature toggles a tester must enable, edited migrations, locale files, debug code, swagger deletions, PR description gaps, rubocop/haml-lint on changed lines. |
 | `ofnreview prove` | Measured checks: each new spec must fail without the fix. |
 | `ofnreview scenario` | Runs a scenario (data + browser steps + expectations) on base and head and compares them: fixed, regression, pre-existing. See [docs/scenarios.md](docs/scenarios.md). |
-| `ofnreview brief` | Builds the evidence pack and a "How to test" sheet for non-developer testers. |
+| `ofnreview brief` | Builds the evidence pack and a "How to test" sheet for non-developer testers. For PRs that change an API (v0, v1, DFC), adds an API sheet: how to get a token, a curl command per changed endpoint, expected responses and an example body, from the PR's swagger documents. |
 | `ofnreview metrics` | Review and testing metrics from GitHub, to measure whether any of this helps. |
 | `ofnreview usage` | Records LLM token use and cost per PR. |
 
