@@ -80,8 +80,15 @@ module OfnReview
     end
 
     def markdown
-      [header, ui_sheet, api_sheet&.markdown, evidence, coverage_section, questions, review_threads, provenance]
+      [header, ui_sheet, api_markdown, evidence, coverage_section, questions, review_threads, provenance]
         .compact.join("\n\n")
+    end
+
+    def api_markdown
+      api_sheet&.markdown
+    rescue StandardError => e
+      "## How to test the API\n\n**Could not build the API sheet** (#{e.class}: #{e.message.lines.first&.strip}). " \
+        "Report this to the ofnreview repo."
     end
 
     # Present when the PR changes documented API endpoints (or adds rswag paths).
@@ -91,6 +98,8 @@ module OfnReview
       sheet = ApiSheet.new(git: @in.git, base: @in.git.merge_base(@in.base, @in.head),
                            head: @in.working ? nil : @in.head, diff: @diff)
       @api_sheet = sheet.endpoints.empty? ? nil : sheet
+    rescue StandardError
+      @api_sheet = nil
     end
 
     # The browser-oriented sheet, unless the PR is API-only.

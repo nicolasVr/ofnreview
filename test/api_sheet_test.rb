@@ -146,6 +146,120 @@ class ApiSheetTest < OfnReviewTest
     assert_nil empty.markdown
   end
 
+  V0_DOC = <<~YAML
+    servers:
+      - url: /api/v0
+    paths:
+      /orders:
+        get:
+          summary: list orders
+          responses:
+            '200':
+              description: success
+      /products:
+        post:
+          summary: create product
+          requestBody:
+            required: true
+            content:
+              application/json:
+                schema:
+                  type: object
+          responses:
+            '201':
+              description: created
+  YAML
+
+  V0_SPEC_BASE = <<~RUBY
+    RSpec.describe "Orders" do
+      path '/api/v0/orders' do
+        get('list orders') do
+          response(200, 'success') do
+            run_test!
+          end
+        end
+      end
+    end
+  RUBY
+
+  # A v0 PR: changes an example under an unchanged operation, adds a documented
+  # POST, and does not regenerate swagger for the GET.
+  def v0_sheet(head: "HEAD")
+    FileUtils.rm_rf(@repo) # replaces the repo built by setup
+    @repo = Dir.mktmpdir
+    git("init", "-q", "-b", "main")
+    write("swagger/v0.yaml", V0_DOC.sub(/  \/products:.*\z/m, ""))
+    write("spec/requests/api/orders_spec.rb", V0_SPEC_BASE)
+    write("app/controllers/api/v0/base_controller.rb", 'request.headers["X-Spree-Token"]')
+    commit("base")
+    base = git("rev-parse", "HEAD").strip
+    write("swagger/v0.yaml", V0_DOC)
+    write("spec/requests/api/orders_spec.rb",
+          V0_SPEC_BASE.sub("run_test!", "run_test! do\n          expect(json_response.size).to eq 2\n        end"))
+    commit("head") if head
+    g = OfnReview::Git.new(@repo)
+    OfnReview::ApiSheet.new(git: g, base: base, head: head,
+                            diff: g.branch_diff(base, head: "HEAD", working: head.nil?))
+  end
+
+  def test_v0_paths_get_the_server_prefix
+    sheet = v0_sheet
+    md = sheet.markdown
+    assert_includes md, %("$OFN_URL/api/v0/products")
+    assert_includes md, %(X-Spree-Token: $OFN_API_TOKEN)
+    refute_includes md, %("$OFN_URL/products")
+    refute_match(/not in swagger/, md, "a documented v0 path must not be reported as missing from swagger")
+  end
+
+  def test_rswag_paren_verbs_are_matched_as_behaviour_changes
+    endpoint = v0_sheet.endpoints.find { |e| e.path == "/api/v0/orders" }
+    refute_nil endpoint, "the changed example under get('list orders') must be found"
+    assert_equal ["get", :behaviour], [endpoint.verb, endpoint.change]
+    assert_match(/behaviour changed, documentation unchanged/, v0_sheet.markdown)
+  end
+
+  def test_required_body_without_example_is_flagged
+    assert_match(/needs a JSON body, and the specs document no example/, v0_sheet.markdown)
+  end
+
+  def test_working_tree_mode_reads_uncommitted_files
+    sheet = v0_sheet(head: nil)
+    assert(sheet.endpoints.any? { |e| e.path == "/api/v0/products" && e.change == :new })
+  end
+
+  def test_verb_from_a_previous_path_block_is_not_used
+    lines = <<~RUBY.lines
+      path "/api/dfc/a" do
+        get "Show A" do
+        end
+      end
+      path "/api/dfc/b" do
+        parameter name: :id, in: :path
+    RUBY
+    assert_equal ["/api/dfc/b", nil], OfnReview::ApiSheet.enclosing_operation(lines, 6)
+    assert_equal ["/api/dfc/a", "get"], OfnReview::ApiSheet.enclosing_operation(lines, 3)
+  end
+
+  def test_many_endpoints_are_summarised_in_a_table
+    paths = (1..11).map { |i| %(  "/api/v1/things#{i}":\n    get:\n      summary: thing #{i}\n      responses:\n        '200':\n          description: ok\n) }
+    write("swagger/v1.yaml", "paths:\n#{paths.join}")
+    commit("many")
+    g = OfnReview::Git.new(@repo)
+    md = OfnReview::ApiSheet.new(git: g, base: @base, head: "HEAD",
+                                 diff: g.branch_diff(@base, head: "HEAD", working: false)).markdown
+    assert_equal OfnReview::ApiSheet::MAX_DETAILED, md.scan(/^```\ncurl/).size
+    assert_match(/^### \d+ more endpoint\(s\)/, md)
+  end
+
+  def test_non_api_rswag_paths_are_skipped
+    g = OfnReview::Git.new(@repo)
+    write("spec/requests/other_spec.rb", 'path "/webhooks/thing" do')
+    commit("other")
+    sheet = OfnReview::ApiSheet.new(git: g, base: @base, head: "HEAD",
+                                    diff: g.branch_diff(@base, head: "HEAD", working: false))
+    refute(sheet.endpoints.any? { |e| e.path == "/webhooks/thing" })
+  end
+
   private
 
   def git(*args)
