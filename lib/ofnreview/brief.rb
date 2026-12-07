@@ -80,7 +80,9 @@ module OfnReview
     end
 
     def markdown
-      [header, ui_sheet, api_markdown, evidence, coverage_section, questions, review_threads, provenance]
+      # Review material first, testing material last: testing is the last
+      # step of the process, and testers can jump straight to the end.
+      [header, evidence, coverage_section, questions, review_threads, provenance, ui_sheet, api_markdown]
         .compact.join("\n\n")
     end
 

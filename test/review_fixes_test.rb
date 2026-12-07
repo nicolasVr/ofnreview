@@ -103,6 +103,15 @@ class ReviewFixesTest < OfnReviewTest
     refute_match(/Warning/, text, "no head in the JSON: nothing to compare")
   end
 
+  def test_test_sheets_come_last_in_the_pack
+    brief = OfnReview::Brief.allocate
+    %i[header evidence coverage_section questions review_threads provenance ui_sheet api_markdown].each do |name|
+      brief.define_singleton_method(name) { "## #{name}" }
+    end
+    sections = brief.markdown.scan(/^## (\w+)/).flatten
+    assert_equal %w[ui_sheet api_markdown], sections.last(2)
+  end
+
   def test_brief_warns_when_prove_ran_on_another_commit
     brief = OfnReview::Brief.allocate
     git = Struct.new(:sha) { def git!(*) = "#{sha}\n" }.new("5c6dac6978aaaa")
