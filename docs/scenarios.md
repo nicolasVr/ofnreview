@@ -35,8 +35,15 @@ The scenario therefore runs as an OFN system spec: OFN's own Capybara and
 Cuprite configuration, factories, `login_as` and feature-toggle handling.
 Nothing is added to the OFN repo, and no gem is installed.
 
-`ofnreview scenario compare FILE --base REF --head REF` runs both sides and
-writes a comparison.
+`ofnreview scenario compare FILE [--base REF] [--head REF]` runs both sides and
+writes a comparison. The default base is the commit head left
+`upstream/master` from, so the comparison shows the PR only.
+
+A side whose steps hit an environment error (a browser timeout on a cold
+start, a busy port, a service down) is run once more on a fresh database;
+`compare.md` says so. An event that still has an environment error on either
+side is reported as `environment`, with no verdict: neither fixed nor
+regression.
 
 ## The DSL
 

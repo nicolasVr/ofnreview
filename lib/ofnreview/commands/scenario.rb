@@ -65,15 +65,17 @@ module OfnReview
         options = {}
         OptionParser.new do |o|
           o.banner = "Usage: ofnreview scenario compare FILE [--base REF] [--head REF] [--out DIR]"
-          o.on("--base REF", "Ref to compare with (default #{config.base_ref})") { |v| options[:base] = v }
+          o.on("--base REF", "Ref to compare with (default: where head left #{config.base_ref})") { |v| options[:base] = v }
           o.on("--head REF", "Ref under review (default HEAD)") { |v| options[:head] = v }
           o.on("--out DIR", "Where to write base/, head/, compare.md and compare.json") { |v| options[:out] = v }
         end.parse!(argv)
         file = scenario_file(argv)
-        base = options[:base] || config.base_ref
         head = options[:head] || "HEAD"
-        check_ref(config, base)
         check_ref(config, head)
+        # Like `prove`: compare with the commit the branch left master from,
+        # so the comparison shows the PR only, not what master gained since.
+        base = options[:base] || Git.new(config.ofn_dir).merge_base(config.base_ref, head)
+        check_ref(config, base)
 
         out = File.expand_path(options[:out] || run_dir(config, file))
         base_result = run_side(config, file: file, ref: base, out: File.join(out, "base"))
@@ -138,9 +140,22 @@ module OfnReview
         details.empty? ? "" : "  (#{details.join(', ')})"
       end
 
+      # A side whose steps hit an environment error (cold start, busy port)
+      # runs once more on a fresh database. Whole scenarios are rerun, not
+      # steps: a step may already have had an effect (a click, a submit).
       def self.run_side(config, file:, ref:, out:)
         warn "ofnreview: running #{File.basename(file)} on #{ref}…"
-        ScenarioRunner.new(config, file: file, ref: ref, out: out).call
+        result = ScenarioRunner.new(config, file: file, ref: ref, out: out).call
+        first = ScenarioCompare.environment_errors(result.evidence)
+        return result if first.empty?
+
+        warn "ofnreview: #{first.size} step(s) hit an environment error (#{first.first}); rerunning #{ref} once…"
+        again = ScenarioRunner.new(config, file: file, ref: ref, out: out).call
+        return result unless again.ok?
+
+        again.evidence["rerun"] = { "reason" => first }
+        File.write(File.join(out, "evidence.json"), JSON.pretty_generate(again.evidence))
+        again
       end
 
       def self.report_failure(result, ref)

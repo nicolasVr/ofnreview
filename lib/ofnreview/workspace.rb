@@ -46,8 +46,9 @@ module OfnReview
       check = run("bundle", "check")
       return if check.ok?
 
+      missing = "#{check.stdout}\n#{check.stderr}".lines.map(&:strip).reject(&:empty?).first(4).join(" ")
       raise Error, "#{@ref} (#{@sha[0, 10]}) needs gems that are not installed (`bundle check` in #{@path}): " \
-                   "#{check.out.lines.first(3).join.strip}"
+                   "#{missing}"
     end
 
     def remove

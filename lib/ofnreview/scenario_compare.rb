@@ -41,6 +41,10 @@ module OfnReview
     def markdown
       report = call
       lines = ["# Scenario comparison", ""]
+      reruns = { "base" => @base, "head" => @head }.select { |_, ev| ev && ev["rerun"] }
+      reruns.each do |side, ev|
+        lines << "_#{side.capitalize} was run twice: the first run hit #{ev['rerun']['reason'].join(', ')}._" << ""
+      end
       lines << "Base: `#{report.dig('base', 'ref')}` (#{report.dig('base', 'sha')})"
       lines << "Head: `#{report.dig('head', 'ref')}` (#{report.dig('head', 'sha')})"
       lines << ""
@@ -122,6 +126,27 @@ module OfnReview
       end
     end
 
+    # Exception classes that say something about the machine, not the code.
+    def self.environmental_class?(name)
+      require_relative "prove"
+      Prove::ENVIRONMENT_ERRORS.key?(name.to_s)
+    end
+
+    def self.event_environment_error(event)
+      klass = event && event.dig("error", "class")
+      environmental_class?(klass) ? klass : nil
+    end
+
+    # "step 1: Ferrum::PendingConnectionsError", for each such event.
+    def self.environment_errors(evidence)
+      Array(evidence && evidence["scenarios"]).flat_map do |scenario|
+        Array(scenario["events"]).filter_map do |event|
+          klass = event_environment_error(event)
+          "#{event['type']} #{event['index']}: #{klass}" if klass
+        end
+      end
+    end
+
     def compare_event(base, head)
       current = head || base
       same = base && head && base["title"] == head["title"] && base["type"] == head["type"]
@@ -137,7 +162,11 @@ module OfnReview
         "head_queries" => (head || {})["queries"],
         "base_screenshot" => (base || {})["screenshot"],
         "head_screenshot" => (head || {})["screenshot"],
-        "result" => same ? status_result(base["status"], head["status"]) : "unmatched",
+        "result" => if !same then "unmatched"
+                    elsif self.class.event_environment_error(base) || self.class.event_environment_error(head)
+                      "environment"
+                    else status_result(base["status"], head["status"])
+                    end,
         "message" => { "base" => (base || {})["message"], "head" => (head || {})["message"] }.compact,
         "errors" => { "base" => errors_of(base), "head" => errors_of(head) },
       }
@@ -161,6 +190,7 @@ module OfnReview
         "pre_existing" => results.count("pre_existing"),
         "unchanged" => results.count("unchanged"),
         "unmatched" => results.count("unmatched"),
+        "environment" => results.count("environment"),
       }
     end
 
@@ -262,6 +292,9 @@ module OfnReview
       line = "Events: #{summary['fixed']} fixed, #{summary['regression']} regression(s), " \
              "#{summary['pre_existing']} pre-existing, #{summary['unchanged']} unchanged"
       line += ", #{summary['unmatched']} unmatched" if summary["unmatched"].positive?
+      if summary["environment"].to_i.positive?
+        line += ", #{summary['environment']} could not run on this machine (environment error: no verdict)"
+      end
       line += ", #{summary['scenarios_only_one_side']} scenario(s) on one side only" if summary["scenarios_only_one_side"].positive?
       "#{line}."
     end

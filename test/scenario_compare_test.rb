@@ -192,4 +192,36 @@ class ScenarioCompareTest < Minitest::Test
     head = evidence("head", [step(1, "ok", screenshot: "b.png")])
     compare(base, head, base_dir:, head_dir:).call["scenarios"].first["screenshots"].first["diff"]
   end
+
+  # PR #15095: the first page load of a freshly compiled worktree timed out.
+  COLD = { "class" => "Ferrum::PendingConnectionsError", "message" => "pending connections" }.freeze
+
+  def test_environment_error_is_not_a_regression
+    base = evidence("base", [step(1, "ok")])
+    head = evidence("head", [step(1, "error", errors: { step: COLD })])
+    report = OfnReview::ScenarioCompare.new(base, head, base_dir: Dir.tmpdir, head_dir: Dir.tmpdir)
+    assert_equal "environment", report.call["scenarios"][0]["events"][0]["result"]
+    assert_equal 0, report.regressions
+    assert_match(/1 could not run on this machine/, report.markdown)
+  end
+
+  def test_real_error_is_still_a_regression
+    base = evidence("base", [step(1, "ok")])
+    head = evidence("head", [step(1, "error", errors: { step: { "class" => "NoMethodError", "message" => "x" } })])
+    report = OfnReview::ScenarioCompare.new(base, head, base_dir: Dir.tmpdir, head_dir: Dir.tmpdir)
+    assert_equal 1, report.regressions
+  end
+
+  def test_environment_errors_are_listed_for_a_rerun
+    ev = evidence("head", [step(1, "error", errors: { step: COLD }), step(2, "ok")])
+    assert_equal ["step 1: Ferrum::PendingConnectionsError"], OfnReview::ScenarioCompare.environment_errors(ev)
+    assert_empty OfnReview::ScenarioCompare.environment_errors(nil)
+  end
+
+  def test_a_rerun_side_is_announced
+    base = evidence("base", [step(1, "ok")])
+    head = evidence("head", [step(1, "ok")]).merge("rerun" => { "reason" => ["step 1: Ferrum::PendingConnectionsError"] })
+    md = OfnReview::ScenarioCompare.new(base, head, base_dir: Dir.tmpdir, head_dir: Dir.tmpdir).markdown
+    assert_match(/Head was run twice: the first run hit step 1: Ferrum::PendingConnectionsError/, md)
+  end
 end
