@@ -13,7 +13,8 @@ not prose.
 Tool: `~/ofnreview/ofnreview/bin/ofnreview` (put `~/ofnreview/ofnreview/bin` on
 PATH). Run it from the OFN checkout (`~/ofn/openfoodnetwork`) or set `OFN_DIR`.
 It never modifies the checkout, never writes to the dev/test databases
-(`doctor` only reads the dev DB), and is read-only on GitHub.
+(`doctor` only reads the dev DB), and is read-only on GitHub except for
+`publish`, which writes to a gist.
 
 ## Roles
 
@@ -104,6 +105,27 @@ Refs that pin a Ruby not installed here (OFN moved to Ruby 4.0.10 on 23 Nov
      regressions, unanswered review threads, product questions.
    - Not covered: webhooks and external integrations (Taler, DFC partners).
      Say so; their test instructions are written by hand.
+   - Screenshots: `brief` only points to the run directory. Copy the useful
+     ones next to the pack (`N-screenshots/`, cropped with ImageMagick
+     `convert -crop`) and link them relatively (`![](N-screenshots/x.png)`).
+
+5b. **Publish on the PR** (only when Nicolas asks for it):
+   ```
+   ofnreview publish ~/pidev/ofn/ofnreview/N-evidence-pack.md --pr N --dry-run
+   ofnreview publish ~/pidev/ofn/ofnreview/N-evidence-pack.md --pr N
+   ```
+   - `--dry-run` lists the images and refuses a pack that still shows paths of
+     this machine (`/home/...`): remove those lines first.
+   - The real run puts the screenshots in a public gist (one per PR, file
+     names prefixed with the head commit, so an earlier comment keeps its
+     images), checks they load, and writes `N-evidence-pack.github.md`.
+   - Why a gist: `gh pr comment --attach` needs write access to the repo,
+     which contributors working from a fork do not have.
+   - Then show Nicolas the first lines of the `.github.md` copy and post it
+     only after his OK, with the command `publish` prints
+     (`gh pr comment N -R openfoodfoundation/openfoodnetwork --body-file ...`).
+     For a pack already posted, `gh pr comment N --edit-last` replaces it.
+   - The gist is public: screenshots of test data only.
 
 6. **Usage** (when Nicolas asks): pi sessions are
    `~/.pi/agent/sessions/<project-dir-slug>/*.jsonl` (subagent runs are
@@ -116,7 +138,8 @@ Refs that pin a Ruby not installed here (OFN moved to Ruby 4.0.10 on 23 Nov
 
 ## Rules
 
-- Never post anything (GitHub, Slack, forum): the pack is a draft for Nicolas.
+- Never post anything (GitHub, Slack, forum) without Nicolas's explicit OK:
+  the pack is a draft for him. `publish` creates a public gist: ask first too.
 - Never push to the OFN repos; never open or update a PR.
 - Do not answer product, permission or design questions in code: list them.
 - Say what was measured and what you wrote. A model-written expectation is

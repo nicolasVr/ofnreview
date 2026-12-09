@@ -22,7 +22,9 @@ test sheet for non-developer testers. Plan and rationale: `docs/` and `README.md
   The one exception is reading: `doctor` runs SELECT-only queries on the dev
   database to tell whether it is migrated and seeded.
 - **Read-only GitHub**: `gh` for reading only. Never comment, label, push, or
-  open/edit PRs or issues.
+  open/edit PRs or issues. The one exception is `publish`, which writes to a
+  public gist of the logged-in user (one per PR) to host a pack's screenshots;
+  it still never comments: it prints the `gh pr comment` command for a human.
 - **Public repo**: no secrets, no Slack content, no personal data in code,
   fixtures or docs.
 - English everywhere (code, comments, docs, commit messages).

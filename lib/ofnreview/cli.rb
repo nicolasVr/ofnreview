@@ -12,6 +12,7 @@ module OfnReview
       "metrics" => ["commands/metrics", "MetricsCommand", "Review/test metrics from GitHub (baseline and our PRs)"],
       "scenario" => ["commands/scenario", "ScenarioCommand", "Seed and run scenarios; compare base and head"],
       "brief" => ["commands/brief", "BriefCommand", "Build the evidence pack and test sheet for a branch or PR"],
+      "publish" => ["commands/publish", "PublishCommand", "Host a pack's screenshots in a gist so GitHub renders them"],
       "usage" => ["commands/usage", "UsageCommand", "Record and report LLM token use and cost per PR"],
       "cleanup" => ["commands/cleanup", "CleanupCommand", "Drop leftover ofnreview databases and worktrees"],
     }.freeze

@@ -19,6 +19,7 @@ Status: early, used by its authors on their own OFN PRs.
 | `ofnreview check` | Deterministic pre-flight on the branch diff, in seconds: data migrations missing for new constraints, feature toggles a tester must enable, edited migrations, locale files, debug code, swagger deletions, PR description gaps, rubocop/haml-lint on changed lines. |
 | `ofnreview prove` | Measured checks: each new spec must fail without the fix. Failures are rerun once; busy ports, browser timeouts and failures that also happen without the PR are reported separately, not as broken specs. |
 | `ofnreview scenario` | Runs a scenario (data + browser steps + expectations) on base and head and compares them: fixed, regression, pre-existing. See [docs/scenarios.md](docs/scenarios.md). |
+| `ofnreview publish` | Hosts the pack's screenshots in a public gist (one per PR) and writes a copy of the pack whose image links GitHub renders. GitHub only uploads images (`gh pr comment --attach`) for people with write access to the repository; contributors work from forks. Never comments: prints the `gh pr comment` command. Needs the `gist` scope (`gh auth refresh -s gist`). |
 | `ofnreview brief` | Builds the evidence pack and a "How to test" sheet for non-developer testers. For PRs that change an API (v0, v1, DFC), adds an API sheet: how to get a token, a curl command per changed endpoint, expected responses and an example body, from the PR's swagger documents. |
 | `ofnreview metrics` | Review and testing metrics from GitHub, to measure whether any of this helps. |
 | `ofnreview usage` | Records LLM token use and cost per PR. |
@@ -52,7 +53,9 @@ runs), `OFN_BASE_REF` (default `upstream/master`), and OFN's usual
 - Runs OFN commands with the Ruby and Node versions OFN pins, even when it is
   itself launched from a tool that pins other versions (`nodenv exec`, `rbenv`).
 - Read-only on GitHub: it never comments, labels or edits anything. The
-  evidence pack is a draft for a human to post.
+  evidence pack is a draft for a human to post. The one write is
+  `ofnreview publish`, which puts the pack's screenshots in a public gist of
+  the user so a comment can show them.
 
 ## Where the rules come from
 
